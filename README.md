@@ -51,23 +51,7 @@ The app auto-detects column names. These variations all work:
 | Rate        | rate, price, unit price, mrp, selling price         |
 | Description | description, desc, remarks, notes *(optional)*      |
 
----
 
-## Free hosting on Streamlit Community Cloud
-
-1. Push this folder to a **public GitHub repo**
-2. Go to https://share.streamlit.io → "New app"
-3. Connect your repo and set `app.py` as the entry point
-4. Under **Secrets**, add your Zoho credentials:
-
-```toml
-ZOHO_CLIENT_ID = "..."
-ZOHO_CLIENT_SECRET = "..."
-ZOHO_REFRESH_TOKEN = "..."
-ZOHO_ORG_ID = "..."
-```
-
-That's it — free, no credit card, permanent URL.
 
 ---
 
