@@ -82,7 +82,7 @@ class ZohoAPI:
         Returns list of {contact_id, contact_name, company_name}.
         """
         resp = requests.get(
-            f"{self.BOOKS_BASE}/contacts",
+            f"{self.INVENTORY_BASE}/contacts",
             headers=self._headers(),
             params=self._params({"search_text": name}),
             timeout=15,
@@ -98,6 +98,7 @@ class ZohoAPI:
             }
             for c in contacts
             if name.lower() in c.get("company_name", "").lower()
+            or name.lower() in c.get("contact_name", "").lower()
         ]
 
     # ── Items ─────────────────────────────────────────────────────────────────
@@ -129,7 +130,7 @@ class ZohoAPI:
 
     def _sku_request(self, sku: str) -> Optional[dict]:
         resp = requests.get(
-            f"{self.BOOKS_BASE}/items",
+            f"{self.INVENTORY_BASE}/items",
             headers=self._headers(),
             params=self._params({"sku": sku}),
             timeout=15,
@@ -175,7 +176,7 @@ class ZohoAPI:
 
     # ── Sales Order ───────────────────────────────────────────────────────────
 
-    # Line item custom field IDs confirmed from Zoho Books API
+    # Line item custom field IDs confirmed from Zoho API
     CF_OC_NO_ID  = "153309000004499517"   # label: OC No,   api_name: cf_invoice_number
     CF_COLOUR_ID = "153309000013112045"   # label: COLOUR,  api_name: cf_colour
 
@@ -187,7 +188,7 @@ class ZohoAPI:
         reference_number: Optional[str] = None,
     ) -> dict:
         """
-        Create a sales order in Zoho Books.
+        Create a sales order in Zoho Inventory.
 
         Each line_item dict must contain:
             item_id, quantity, rate, unit,
@@ -222,7 +223,7 @@ class ZohoAPI:
             payload["reference_number"] = reference_number
 
         resp = requests.post(
-            f"{self.BOOKS_BASE}/salesorders",
+            f"{self.INVENTORY_BASE}/salesorders",
             headers=self._headers(),
             params=self._params(),
             json=payload,
@@ -242,7 +243,7 @@ class ZohoAPI:
         reference_number: Optional[str] = None,
     ) -> dict:
         """
-        Create a Bill in Zoho Books.
+        Create a Bill in Zoho Inventory.
 
         Each line_item dict must contain:
             item_id, quantity, rate, unit
@@ -267,7 +268,7 @@ class ZohoAPI:
             payload["reference_number"] = reference_number
 
         resp = requests.post(
-            f"{self.BOOKS_BASE}/bills",
+            f"{self.INVENTORY_BASE}/bills",
             headers=self._headers(),
             params=self._params(),
             json=payload,
