@@ -102,11 +102,30 @@ class ZohoAPI:
 
     # ── Items ─────────────────────────────────────────────────────────────────
 
-    def _sku_candidates(self, sku: str) -> list[str]:
-        """Return bare SKU and hyphenated variant (prefix-shadeno)."""
-        if len(sku) > 5:
-            return [sku, f"{sku[:5]}-{sku[5:]}"]
-        return [sku]
+    def _sku_candidates(self, sku: str, alt_sku: Optional[str] = None) -> list[str]:
+        """
+        Return candidate SKUs (both with and without hyphen).
+        E.g., 'Q8568T86089' -> ['Q8568T86089', 'Q8568-T86089']
+              'Q8568-T86089' -> ['Q8568-T86089', 'Q8568T86089']
+        """
+        candidates = []
+        raw_list = [sku]
+        if alt_sku:
+            raw_list.append(alt_sku)
+
+        for s in raw_list:
+            if not s:
+                continue
+            candidates.append(s)
+            if "-" in s:
+                candidates.append(s.replace("-", ""))
+            else:
+                if len(s) > 5:
+                    candidates.append(f"{s[:5]}-{s[5:]}")
+                if len(s) > 4:
+                    candidates.append(f"{s[:4]}-{s[4:]}")
+
+        return list(dict.fromkeys(candidates))
 
     def _sku_request(self, sku: str) -> Optional[dict]:
         resp = requests.get(
@@ -126,24 +145,33 @@ class ZohoAPI:
             "unit":    item.get("unit", ""),
         }
 
-    def get_item_by_sku(self, sku: str) -> Optional[dict]:
+    def get_item_by_sku(self, sku: str, alt_sku: Optional[str] = None) -> Optional[dict]:
         """
-        Exact SKU lookup. Tries bare SKU then hyphenated fallback.
-        Returns {item_id, rate, unit} or None if not found.
+        SKU lookup. Tries bare SKU and hyphenated variants.
+        Returns {item_id, rate, unit, matched_sku} or None if not found.
         """
-        for candidate in self._sku_candidates(sku):
+        for candidate in self._sku_candidates(sku, alt_sku):
             result = self._sku_request(candidate)
             if result:
+                result["matched_sku"] = candidate
                 return result
         return None
 
-    def get_items_bulk(self, sku_list: list[str]) -> dict[str, Optional[dict]]:
+    def get_items_bulk(self, sku_list: list) -> dict[str, Optional[dict]]:
         """
-        Deduplicated lookup for a list of SKUs.
-        Returns {sku: {item_id, rate, unit} | None}.
+        Deduplicated lookup for a list of SKUs or (sku, alt_sku) tuples.
+        Returns {sku: {item_id, rate, unit, matched_sku} | None}.
         """
-        unique_skus = list(dict.fromkeys(sku_list))
-        return {sku: self.get_item_by_sku(sku) for sku in unique_skus}
+        result = {}
+        for entry in sku_list:
+            if isinstance(entry, tuple):
+                sku, alt_sku = entry
+            else:
+                sku, alt_sku = entry, None
+
+            if sku not in result:
+                result[sku] = self.get_item_by_sku(sku, alt_sku)
+        return result
 
     # ── Sales Order ───────────────────────────────────────────────────────────
 
@@ -202,3 +230,49 @@ class ZohoAPI:
         )
         self._raise_for_status(resp)
         return resp.json()
+
+    # ── Bill Creation ─────────────────────────────────────────────────────────
+
+    def create_bill(
+        self,
+        vendor_id:        str,
+        bill_number:      str,
+        bill_date:        str,
+        line_items:       list[dict],
+        reference_number: Optional[str] = None,
+    ) -> dict:
+        """
+        Create a Bill in Zoho Books.
+
+        Each line_item dict must contain:
+            item_id, quantity, rate, unit
+        """
+        zoho_line_items = [
+            {
+                "item_id":  item["item_id"],
+                "quantity": item["quantity"],
+                "rate":     item["rate"],
+                "unit":     item.get("unit", ""),
+            }
+            for item in line_items
+        ]
+
+        payload: dict = {
+            "vendor_id":   vendor_id,
+            "bill_number": bill_number,
+            "date":        bill_date,
+            "line_items":  zoho_line_items,
+        }
+        if reference_number:
+            payload["reference_number"] = reference_number
+
+        resp = requests.post(
+            f"{self.BOOKS_BASE}/bills",
+            headers=self._headers(),
+            params=self._params(),
+            json=payload,
+            timeout=30,
+        )
+        self._raise_for_status(resp)
+        return resp.json()
+
