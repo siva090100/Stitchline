@@ -515,7 +515,25 @@ with tab_bill:
 
     st.markdown("---")
 
-    st.markdown('<p class="step-label">Step 3 — Bill Validation & Generation</p>', unsafe_allow_html=True)
+    st.markdown('<p class="step-label">Step 3 — Bill Validation & Tax Configuration</p>', unsafe_allow_html=True)
+
+    # ── Tax Rate Selector ───────────────────────────────────────────────────────
+    tax_options = {
+        "GST 5% (Intrastate - CGST 2.5% + SGST 2.5%)": "153309000025036177",
+        "IGST 5% (Interstate - IGST 5%)":              "153309000000006266",
+        "GST 18% (Intrastate - CGST 9% + SGST 9%)":    "153309000025176103",
+        "IGST 18% (Interstate - IGST 18%)":            "153309000000006298",
+        "IGST 0% (Zero Rated / Exempt)":               "153309000000006218",
+    }
+
+    selected_tax_label = st.selectbox(
+        "Select GST Tax Rate for Bill Line Items",
+        list(tax_options.keys()),
+        index=0,
+        help="Mandatory for Zoho Bills API. Applied to line items when creating draft bills.",
+        key="bill_tax_rate_select",
+    )
+    selected_tax_id = tax_options[selected_tax_label]
 
     # ── Strict Line Item Validation per Invoice ─────────────────────────────────
     # If a line item does NOT exist, do NOT send out the POST request to bill API for that invoice!
@@ -603,11 +621,11 @@ with tab_bill:
             reasons.append("item lookup not completed")
         elif not valid_bill_groups:
             reasons.append("no invoice numbers have 100% matched line items")
-        st.caption(f"Cannot generate bills — {'; '.join(reasons)}.")
+        st.caption(f"Cannot generate draft bills — {'; '.join(reasons)}.")
     elif valid_bill_groups:
         st.markdown(
             f'<span class="chip-green">'
-            f'✓ {len(valid_bill_groups)} invoice(s) ready to create: {", ".join(valid_bill_groups.keys())}'
+            f'✓ {len(valid_bill_groups)} invoice(s) ready to create as DRAFT: {", ".join(valid_bill_groups.keys())}'
             f'</span>',
             unsafe_allow_html=True,
         )
@@ -620,7 +638,7 @@ with tab_bill:
             )
 
     if st.button(
-        "🚀  Create Bills in Zoho",
+        "🚀  Create Draft Bills in Zoho",
         disabled=not bill_ready,
         use_container_width=True,
         type="primary",
@@ -629,7 +647,7 @@ with tab_bill:
         results = []
         errors = []
 
-        with st.spinner(f"Generating {len(valid_bill_groups)} bill(s) in Zoho…"):
+        with st.spinner(f"Generating {len(valid_bill_groups)} draft bill(s) in Zoho…"):
             for inv_num, g in valid_bill_groups.items():
                 line_items = [
                     {
@@ -647,12 +665,16 @@ with tab_bill:
                         bill_number = inv_num,
                         bill_date   = g["invoice_date"] or str(date.today()),
                         line_items  = line_items,
+                        tax_id      = selected_tax_id,
+                        status      = "draft",
                     )
-                    b_data = res.get("bill", {})
-                    b_num  = b_data.get("bill_number", inv_num)
+                    b_data   = res.get("bill", {})
+                    b_num    = b_data.get("bill_number", inv_num)
+                    b_status = b_data.get("status", "draft")
                     results.append({
                         "invoice_number": inv_num,
                         "bill_number":    b_num,
+                        "status":         b_status,
                         "items_count":    len(line_items),
                         "response":       res,
                     })
@@ -665,16 +687,17 @@ with tab_bill:
         if results:
             st.markdown(f"""
             <div class="success-box">
-                <h3>✅ {len(results)} Bill(s) Created Successfully</h3>
+                <h3>✅ {len(results)} Draft Bill(s) Created Successfully</h3>
                 <p>
-                    Bills generated for vendor/company <strong>{bill_selected_contact["contact_name"]}</strong>.
+                    Draft bills created for vendor/company <strong>{bill_selected_contact["contact_name"]}</strong>.
+                    Bills are saved in <strong>DRAFT</strong> status in Zoho Inventory and have not been submitted/approved.
                 </p>
             </div>
             """, unsafe_allow_html=True)
 
             for r in results:
                 st.markdown(
-                    f'<span class="chip-green">✓ Invoice #{r["invoice_number"]} → Bill #{r["bill_number"]} ({r["items_count"]} items)</span>',
+                    f'<span class="chip-green">✓ Invoice #{r["invoice_number"]} → Draft Bill #{r["bill_number"]} (Status: {r["status"].upper()}, {r["items_count"]} items)</span>',
                     unsafe_allow_html=True,
                 )
 

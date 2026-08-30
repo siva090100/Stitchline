@@ -242,26 +242,31 @@ class ZohoAPI:
         line_items:       list[dict],
         reference_number: Optional[str] = None,
         due_date:         Optional[str] = None,
+        tax_id:           Optional[str] = "153309000025036177",  # Default GST 5%
+        status:           str = "draft",                        # Created as DRAFT
     ) -> dict:
         """
-        Create a Bill in Zoho Inventory.
+        Create a Bill in Zoho Inventory as a DRAFT.
 
         Each line_item dict must contain:
-            item_id, quantity, rate, unit
+            item_id, quantity, rate, unit, (optional) tax_id
         """
         from datetime import date as dt_date
         effective_date = str(bill_date).strip() if bill_date and str(bill_date).strip() not in ("", "None", "nan") else str(dt_date.today())
         effective_due_date = due_date or effective_date
 
-        zoho_line_items = [
-            {
+        zoho_line_items = []
+        for item in line_items:
+            li = {
                 "item_id":  item["item_id"],
                 "quantity": item["quantity"],
                 "rate":     item["rate"],
                 "unit":     item.get("unit", ""),
             }
-            for item in line_items
-        ]
+            item_tax = item.get("tax_id") or tax_id
+            if item_tax:
+                li["tax_id"] = item_tax
+            zoho_line_items.append(li)
 
         payload: dict = {
             "vendor_id":      vendor_id,
@@ -269,6 +274,7 @@ class ZohoAPI:
             "date":           effective_date,
             "txn_value_date": effective_date,
             "due_date":       effective_due_date,
+            "status":         status,
             "line_items":     zoho_line_items,
         }
         if reference_number:
