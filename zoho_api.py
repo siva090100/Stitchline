@@ -243,7 +243,7 @@ class ZohoAPI:
         line_items:       list[dict],
         reference_number: Optional[str] = None,
         due_date:         Optional[str] = None,
-        status:           str = "draft",
+        *args,
         **kwargs,
     ) -> dict:
         """
@@ -252,6 +252,7 @@ class ZohoAPI:
         Each line_item dict must contain:
             item_id, quantity, rate, unit
         """
+        status = kwargs.get("status", "draft")
         from datetime import date as dt_date
         effective_date = str(bill_date).strip() if bill_date and str(bill_date).strip() not in ("", "None", "nan") else str(dt_date.today())
         effective_due_date = due_date or effective_date

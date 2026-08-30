@@ -102,13 +102,12 @@ if not all(creds.values()):
     )
     st.stop()
 
-if "zoho" not in st.session_state:
-    st.session_state.zoho = ZohoAPI(
-        client_id     = creds["ZOHO_CLIENT_ID"],
-        client_secret = creds["ZOHO_CLIENT_SECRET"],
-        refresh_token = creds["ZOHO_REFRESH_TOKEN"],
-        org_id        = creds["ZOHO_ORG_ID"],
-    )
+st.session_state.zoho = ZohoAPI(
+    client_id     = creds["ZOHO_CLIENT_ID"],
+    client_secret = creds["ZOHO_CLIENT_SECRET"],
+    refresh_token = creds["ZOHO_REFRESH_TOKEN"],
+    org_id        = creds["ZOHO_ORG_ID"],
+)
 
 api: ZohoAPI = st.session_state.zoho
 
@@ -648,7 +647,6 @@ with tab_bill:
                         bill_number = inv_num,
                         bill_date   = g["invoice_date"] or str(date.today()),
                         line_items  = line_items,
-                        status      = "draft",
                     )
                     b_data   = res.get("bill", {})
                     b_num    = b_data.get("bill_number", inv_num)
