@@ -241,6 +241,7 @@ class ZohoAPI:
         bill_date:        str,
         line_items:       list[dict],
         reference_number: Optional[str] = None,
+        due_date:         Optional[str] = None,
     ) -> dict:
         """
         Create a Bill in Zoho Inventory.
@@ -248,6 +249,10 @@ class ZohoAPI:
         Each line_item dict must contain:
             item_id, quantity, rate, unit
         """
+        from datetime import date as dt_date
+        effective_date = str(bill_date).strip() if bill_date and str(bill_date).strip() not in ("", "None", "nan") else str(dt_date.today())
+        effective_due_date = due_date or effective_date
+
         zoho_line_items = [
             {
                 "item_id":  item["item_id"],
@@ -259,10 +264,12 @@ class ZohoAPI:
         ]
 
         payload: dict = {
-            "vendor_id":   vendor_id,
-            "bill_number": bill_number,
-            "date":        bill_date,
-            "line_items":  zoho_line_items,
+            "vendor_id":      vendor_id,
+            "bill_number":    bill_number,
+            "date":           effective_date,
+            "txn_value_date": effective_date,
+            "due_date":       effective_due_date,
+            "line_items":     zoho_line_items,
         }
         if reference_number:
             payload["reference_number"] = reference_number
