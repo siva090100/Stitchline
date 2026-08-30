@@ -254,7 +254,8 @@ class ZohoAPI:
         """
         status = kwargs.get("status", "draft")
         from datetime import date as dt_date
-        effective_date = str(bill_date).strip() if bill_date and str(bill_date).strip() not in ("", "None", "nan") else str(dt_date.today())
+        today_str = str(dt_date.today())
+        effective_date = str(bill_date).strip() if bill_date and str(bill_date).strip() not in ("", "None", "nan") else today_str
         effective_due_date = due_date or effective_date
 
         zoho_line_items = []
@@ -275,7 +276,7 @@ class ZohoAPI:
             "vendor_id":      vendor_id,
             "bill_number":    bill_number,
             "date":           effective_date,
-            "txn_value_date": effective_date,
+            "txn_value_date": today_str,
             "due_date":       effective_due_date,
             "status":         status,
             "line_items":     zoho_line_items,
