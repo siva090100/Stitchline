@@ -144,6 +144,7 @@ class ZohoAPI:
             "item_id": item["item_id"],
             "rate":    item.get("rate", 0),
             "unit":    item.get("unit", ""),
+            "tax_id":  item.get("tax_id") or item.get("purchase_tax_id", ""),
         }
 
     def get_item_by_sku(self, sku: str, alt_sku: Optional[str] = None) -> Optional[dict]:
@@ -242,14 +243,14 @@ class ZohoAPI:
         line_items:       list[dict],
         reference_number: Optional[str] = None,
         due_date:         Optional[str] = None,
-        tax_id:           Optional[str] = "153309000025036177",  # Default GST 5%
-        status:           str = "draft",                        # Created as DRAFT
+        status:           str = "draft",
+        **kwargs,
     ) -> dict:
         """
         Create a Bill in Zoho Inventory as a DRAFT.
 
         Each line_item dict must contain:
-            item_id, quantity, rate, unit, (optional) tax_id
+            item_id, quantity, rate, unit
         """
         from datetime import date as dt_date
         effective_date = str(bill_date).strip() if bill_date and str(bill_date).strip() not in ("", "None", "nan") else str(dt_date.today())
@@ -263,7 +264,8 @@ class ZohoAPI:
                 "rate":     item["rate"],
                 "unit":     item.get("unit", ""),
             }
-            item_tax = item.get("tax_id") or tax_id
+            # Use tax_id from item if present, or kwargs, or default GST 5% to prevent Zoho 400 error
+            item_tax = item.get("tax_id") or kwargs.get("tax_id") or "153309000025036177"
             if item_tax:
                 li["tax_id"] = item_tax
             zoho_line_items.append(li)

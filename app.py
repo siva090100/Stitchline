@@ -515,25 +515,7 @@ with tab_bill:
 
     st.markdown("---")
 
-    st.markdown('<p class="step-label">Step 3 — Bill Validation & Tax Configuration</p>', unsafe_allow_html=True)
-
-    # ── Tax Rate Selector ───────────────────────────────────────────────────────
-    tax_options = {
-        "GST 5% (Intrastate - CGST 2.5% + SGST 2.5%)": "153309000025036177",
-        "IGST 5% (Interstate - IGST 5%)":              "153309000000006266",
-        "GST 18% (Intrastate - CGST 9% + SGST 9%)":    "153309000025176103",
-        "IGST 18% (Interstate - IGST 18%)":            "153309000000006298",
-        "IGST 0% (Zero Rated / Exempt)":               "153309000000006218",
-    }
-
-    selected_tax_label = st.selectbox(
-        "Select GST Tax Rate for Bill Line Items",
-        list(tax_options.keys()),
-        index=0,
-        help="Mandatory for Zoho Bills API. Applied to line items when creating draft bills.",
-        key="bill_tax_rate_select",
-    )
-    selected_tax_id = tax_options[selected_tax_label]
+    st.markdown('<p class="step-label">Step 3 — Bill Validation & Generation</p>', unsafe_allow_html=True)
 
     # ── Strict Line Item Validation per Invoice ─────────────────────────────────
     # If a line item does NOT exist, do NOT send out the POST request to bill API for that invoice!
@@ -655,6 +637,7 @@ with tab_bill:
                         "quantity": it["quantity"],
                         "rate":     bill_sku_cache[it["sku"]]["rate"],
                         "unit":     bill_sku_cache[it["sku"]]["unit"],
+                        "tax_id":   bill_sku_cache[it["sku"]].get("tax_id", ""),
                     }
                     for it in g["items"]
                 ]
@@ -665,7 +648,6 @@ with tab_bill:
                         bill_number = inv_num,
                         bill_date   = g["invoice_date"] or str(date.today()),
                         line_items  = line_items,
-                        tax_id      = selected_tax_id,
                         status      = "draft",
                     )
                     b_data   = res.get("bill", {})
