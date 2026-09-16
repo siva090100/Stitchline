@@ -286,7 +286,7 @@ with tab_so:
         buffer.seek(0)
 
         st.download_button(
-            label="⬇ Download unmatched rows",
+            label="Download unmatched rows",
             data=buffer,
             file_name="unmatched_skus.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -318,7 +318,7 @@ with tab_so:
         )
 
     if st.button(
-        "🚀  Create Sales Order in Zoho",
+        "Create Sales Order in Zoho",
         disabled=not so_ready,
         use_container_width=True,
         type="primary",
@@ -578,7 +578,7 @@ with tab_bill:
         b_buffer.seek(0)
 
         st.download_button(
-            label="⬇ Download unmatched records Excel sheet",
+            label="Download unmatched records Excel sheet",
             data=b_buffer,
             file_name="unmatched_bill_line_items.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -587,13 +587,13 @@ with tab_bill:
         )
 
         st.markdown("---")
-        st.markdown("### 🛠️ Master Missing SKUs in Zoho Inventory")
+        st.markdown("### Master Missing SKUs in Zoho Inventory")
         st.markdown(
-            "Review and edit the auto-populated item details below for missing SKUs (`K1_CODE-K3_CODE`), "
-            "then click **Master Missing SKU(s)** to create them directly in Zoho Inventory."
+            "Review, edit, add, or remove item details below for missing SKUs (`K1_CODE-K3_CODE`), "
+            "then click **Master Missing SKU(s) in Zoho Inventory** to process all rows in batch."
         )
 
-        # Build auto-populated data for distinct missing SKUs using hyphenated format
+        # Build initial auto-populated data for distinct missing SKUs using hyphenated format
         missing_sku_rows = []
         seen_missing_skus = set()
         for rec in unmatched_records:
@@ -610,68 +610,73 @@ with tab_bill:
                     "Purchase Rate": 0.0,
                 })
 
-        if missing_sku_rows:
-            edited_skus_df = st.data_editor(
-                pd.DataFrame(missing_sku_rows),
-                use_container_width=True,
-                hide_index=True,
-                key="bill_master_skus_editor",
-                column_config={
-                    "SKU": st.column_config.TextColumn("SKU (K1-K3)", required=True),
-                    "Item Name": st.column_config.TextColumn("Item Name", required=True),
-                    "Unit": st.column_config.TextColumn("Unit", default="Pcs", required=True),
-                    "Sales Rate": st.column_config.NumberColumn("Sales Rate", min_value=0.0, step=0.01, format="%.2f"),
-                    "Purchase Rate": st.column_config.NumberColumn("Purchase Rate", min_value=0.0, step=0.01, format="%.2f"),
-                }
-            )
+        # Keep initial table in session state so user additions/deletions persist smoothly
+        file_id = getattr(uploaded_bill_file, "file_id", getattr(uploaded_bill_file, "name", "bill_file"))
+        session_key = f"master_df_{file_id}"
+        if session_key not in st.session_state:
+            st.session_state[session_key] = pd.DataFrame(missing_sku_rows)
 
-            if st.button("✨ Master Missing SKU(s) in Zoho Inventory", type="primary", use_container_width=True, key="bill_master_skus_btn"):
-                items_to_create = []
-                for _, row in edited_skus_df.iterrows():
-                    sku_val = str(row.get("SKU", "")).strip()
-                    name_val = str(row.get("Item Name", "")).strip() or sku_val
-                    unit_val = str(row.get("Unit", "Pcs")).strip() or "Pcs"
-                    try:
-                        rate_val = float(row.get("Sales Rate", 0.0))
-                    except (ValueError, TypeError):
-                        rate_val = 0.0
-                    try:
-                        p_rate_val = float(row.get("Purchase Rate", 0.0))
-                    except (ValueError, TypeError):
-                        p_rate_val = 0.0
+        edited_skus_df = st.data_editor(
+            st.session_state[session_key],
+            use_container_width=True,
+            hide_index=True,
+            num_rows="dynamic",
+            key="bill_master_skus_editor",
+            column_config={
+                "SKU": st.column_config.TextColumn("SKU (K1-K3)", required=True),
+                "Item Name": st.column_config.TextColumn("Item Name", required=True),
+                "Unit": st.column_config.TextColumn("Unit", default="Pcs", required=True),
+                "Sales Rate": st.column_config.NumberColumn("Sales Rate", min_value=0.0, step=0.01, format="%.2f"),
+                "Purchase Rate": st.column_config.NumberColumn("Purchase Rate", min_value=0.0, step=0.01, format="%.2f"),
+            }
+        )
 
-                    if sku_val:
-                        items_to_create.append({
-                            "sku": sku_val,
-                            "name": name_val,
-                            "unit": unit_val,
-                            "rate": rate_val,
-                            "purchase_rate": p_rate_val,
-                        })
+        if st.button("Master Missing SKU(s) in Zoho Inventory", type="primary", use_container_width=True, key="bill_master_skus_btn"):
+            items_to_create = []
+            for _, row in edited_skus_df.iterrows():
+                sku_val = str(row.get("SKU", "")).strip()
+                name_val = str(row.get("Item Name", "")).strip() or sku_val
+                unit_val = str(row.get("Unit", "Pcs")).strip() or "Pcs"
+                try:
+                    rate_val = float(row.get("Sales Rate", 0.0))
+                except (ValueError, TypeError):
+                    rate_val = 0.0
+                try:
+                    p_rate_val = float(row.get("Purchase Rate", 0.0))
+                except (ValueError, TypeError):
+                    p_rate_val = 0.0
 
-                if not items_to_create:
-                    st.warning("No valid SKUs to create.")
-                else:
-                    with st.spinner(f"Creating {len(items_to_create)} item master(s) in Zoho Inventory…"):
-                        created, failed = api.create_items_bulk(items_to_create)
+                if sku_val:
+                    items_to_create.append({
+                        "sku": sku_val,
+                        "name": name_val,
+                        "unit": unit_val,
+                        "rate": rate_val,
+                        "purchase_rate": p_rate_val,
+                    })
 
-                    if created:
-                        for c in created:
-                            st.markdown(
-                                f'<span class="chip-green">✓ Created Item Master in Zoho: {c["sku"]} ("{c["name"]}")</span>',
-                                unsafe_allow_html=True,
-                            )
-                    if failed:
-                        for f in failed:
-                            st.markdown(
-                                f'<span class="chip-red">✗ Failed to create {f["sku"]}: {f["error"]}</span>',
-                                unsafe_allow_html=True,
-                            )
+            if not items_to_create:
+                st.warning("No valid SKUs to create.")
+            else:
+                with st.spinner(f"Creating {len(items_to_create)} item master(s) in Zoho Inventory…"):
+                    created, failed = api.create_items_bulk(items_to_create)
 
-                    if created:
-                        st.success("Item creation completed! Refreshing item status…")
-                        st.rerun()
+                if created:
+                    for c in created:
+                        st.markdown(
+                            f'<span class="chip-green">✓ Created Item Master in Zoho: {c["sku"]} ("{c["name"]}")</span>',
+                            unsafe_allow_html=True,
+                        )
+                if failed:
+                    for f in failed:
+                        st.markdown(
+                            f'<span class="chip-red">✗ Failed to create {f["sku"]}: {f["error"]}</span>',
+                            unsafe_allow_html=True,
+                        )
 
+                if created:
+                    st.success("Item creation completed! Refreshing item status…")
+                    st.rerun()
 
     # ── Readiness Summary ───────────────────────────────────────────────────────
     bill_ready = (
@@ -706,12 +711,13 @@ with tab_bill:
             )
 
     if st.button(
-        "🚀  Create Draft Bills in Zoho",
+        "Create Draft Bills in Zoho",
         disabled=not bill_ready,
         use_container_width=True,
         type="primary",
         key="bill_submit_btn",
     ):
+
         results = []
         errors = []
 
