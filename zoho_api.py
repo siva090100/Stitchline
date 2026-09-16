@@ -294,3 +294,77 @@ class ZohoAPI:
         self._raise_for_status(resp)
         return resp.json()
 
+    # ── Item Creation ──────────────────────────────────────────────────────────
+
+    def create_item(
+        self,
+        sku: str,
+        name: Optional[str] = None,
+        unit: str = "Pcs",
+        rate: float = 0.0,
+        purchase_rate: float = 0.0,
+        item_type: str = "sales_and_purchases",
+        description: Optional[str] = None,
+    ) -> dict:
+        """
+        Create a new Item master in Zoho Inventory via POST /inventory/v1/items
+        """
+        payload: dict = {
+            "name":          name or sku,
+            "sku":           sku,
+            "unit":          unit or "Pcs",
+            "rate":          rate,
+            "purchase_rate": purchase_rate,
+            "item_type":     item_type,
+        }
+        if description:
+            payload["description"] = description
+            payload["purchase_description"] = description
+
+        resp = requests.post(
+            f"{self.INVENTORY_BASE}/items",
+            headers=self._headers(),
+            params=self._params(),
+            json=payload,
+            timeout=30,
+        )
+        self._raise_for_status(resp)
+        return resp.json()
+
+    def create_items_bulk(self, items_list: list[dict]) -> tuple[list[dict], list[dict]]:
+        """
+        Create multiple items in Zoho Inventory sequentially.
+        Returns (created_items, failed_items).
+        """
+        created = []
+        failed = []
+        for item_def in items_list:
+            sku = str(item_def.get("sku", "")).strip()
+            if not sku:
+                continue
+            name = str(item_def.get("name", "")).strip() or sku
+            unit = str(item_def.get("unit", "Pcs")).strip() or "Pcs"
+            try:
+                rate = float(item_def.get("rate", 0.0))
+            except (ValueError, TypeError):
+                rate = 0.0
+            try:
+                p_rate = float(item_def.get("purchase_rate", 0.0))
+            except (ValueError, TypeError):
+                p_rate = 0.0
+
+            try:
+                res = self.create_item(
+                    sku=sku,
+                    name=name,
+                    unit=unit,
+                    rate=rate,
+                    purchase_rate=p_rate,
+                )
+                created.append({"sku": sku, "name": name, "response": res})
+            except Exception as e:
+                failed.append({"sku": sku, "name": name, "error": str(e)})
+
+        return created, failed
+
+
