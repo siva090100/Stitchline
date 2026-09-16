@@ -599,6 +599,9 @@ with tab_bill:
             "then click **Master Missing SKU(s) in Zoho Inventory** to process all rows in batch."
         )
 
+        # Fetch configured units from Zoho Inventory (with fallback)
+        zoho_units = api.get_units()
+
         # Build initial auto-populated data for distinct missing SKUs using hyphenated format
         missing_sku_rows = []
         seen_missing_skus = set()
@@ -611,7 +614,8 @@ with tab_bill:
                 missing_sku_rows.append({
                     "SKU": hyphenated_sku,
                     "Item Name": hyphenated_sku,
-                    "Unit": "Pcs",
+                    "Unit": zoho_units[0] if zoho_units else "Pcs",
+                    "HSN Code": "550810",
                     "Sales Rate": 0.0,
                     "Purchase Rate": 0.0,
                 })
@@ -631,7 +635,8 @@ with tab_bill:
             column_config={
                 "SKU": st.column_config.TextColumn("SKU (K1-K3)", required=True),
                 "Item Name": st.column_config.TextColumn("Item Name", required=True),
-                "Unit": st.column_config.TextColumn("Unit", default="Pcs", required=True),
+                "Unit": st.column_config.SelectboxColumn("Unit", options=zoho_units, required=True),
+                "HSN Code": st.column_config.TextColumn("HSN/SAC Code (6 digits)", default="550810", required=True),
                 "Sales Rate": st.column_config.NumberColumn("Sales Rate", min_value=0.0, step=0.01, format="%.2f"),
                 "Purchase Rate": st.column_config.NumberColumn("Purchase Rate", min_value=0.0, step=0.01, format="%.2f"),
             }
@@ -640,9 +645,10 @@ with tab_bill:
         if st.button("Master Missing SKU(s) in Zoho Inventory", type="primary", use_container_width=True, key="bill_master_skus_btn"):
             items_to_create = []
             for _, row in edited_skus_df.iterrows():
-                sku_val = str(row.get("SKU", "")).strip()
+                sku_val  = str(row.get("SKU", "")).strip()
                 name_val = str(row.get("Item Name", "")).strip() or sku_val
                 unit_val = str(row.get("Unit", "Pcs")).strip() or "Pcs"
+                hsn_val  = str(row.get("HSN Code", "550810")).strip() or "550810"
                 try:
                     rate_val = float(row.get("Sales Rate", 0.0))
                 except (ValueError, TypeError):
@@ -657,9 +663,11 @@ with tab_bill:
                         "sku": sku_val,
                         "name": name_val,
                         "unit": unit_val,
+                        "hsn_or_sac": hsn_val,
                         "rate": rate_val,
                         "purchase_rate": p_rate_val,
                     })
+
 
             if not items_to_create:
                 st.warning("No valid SKUs to create.")

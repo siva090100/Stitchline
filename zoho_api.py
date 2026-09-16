@@ -336,6 +336,27 @@ class ZohoAPI:
         self._raise_for_status(resp)
         return resp.json()
 
+    # ── Settings / Units ──────────────────────────────────────────────────────
+
+    def get_units(self) -> list[str]:
+        """
+        Fetch configured units from Zoho Inventory via GET /inventory/v1/settings/units.
+        Returns a list of unit names (e.g. ['Pcs', 'Mtrs', 'Kgs', 'Box', 'Nos']).
+        """
+        try:
+            resp = requests.get(
+                f"{self.INVENTORY_BASE}/settings/units",
+                headers=self._headers(),
+                params=self._params(),
+                timeout=15,
+            )
+            self._raise_for_status(resp)
+            units = resp.json().get("units", [])
+            unit_names = [u.get("unit", "").strip() for u in units if u.get("unit")]
+            return unit_names or ["Pcs", "Mtrs", "Kgs", "Box", "Nos"]
+        except Exception:
+            return ["Pcs", "Mtrs", "Kgs", "Box", "Nos"]
+
     # ── Item Creation ──────────────────────────────────────────────────────────
 
     def create_item(
@@ -347,6 +368,7 @@ class ZohoAPI:
         purchase_rate: float = 0.0,
         item_type: str = "sales_and_purchases",
         description: Optional[str] = None,
+        hsn_or_sac: Optional[str] = "550810",
     ) -> dict:
         """
         Create a new Item master in Zoho Inventory via POST /inventory/v1/items
@@ -359,6 +381,8 @@ class ZohoAPI:
             "purchase_rate": purchase_rate,
             "item_type":     item_type,
         }
+        if hsn_or_sac and str(hsn_or_sac).strip():
+            payload["hsn_or_sac"] = str(hsn_or_sac).strip()
         if description:
             payload["description"] = description
             payload["purchase_description"] = description
@@ -386,6 +410,7 @@ class ZohoAPI:
                 continue
             name = str(item_def.get("name", "")).strip() or sku
             unit = str(item_def.get("unit", "Pcs")).strip() or "Pcs"
+            hsn  = str(item_def.get("hsn_or_sac", "550810")).strip() or "550810"
             try:
                 rate = float(item_def.get("rate", 0.0))
             except (ValueError, TypeError):
@@ -402,11 +427,13 @@ class ZohoAPI:
                     unit=unit,
                     rate=rate,
                     purchase_rate=p_rate,
+                    hsn_or_sac=hsn,
                 )
                 created.append({"sku": sku, "name": name, "response": res})
             except Exception as e:
                 failed.append({"sku": sku, "name": name, "error": str(e)})
 
         return created, failed
+
 
 
