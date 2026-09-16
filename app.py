@@ -477,24 +477,29 @@ with tab_bill:
 
             # Bulk SKU lookup testing candidates (with and without hyphen)
             sku_tuples = list(dict.fromkeys((r["sku"], r["sku_alt"]) for r in all_bill_rows))
-            st.markdown(
-                f'<span class="chip-blue">'
-                f'Looking up {len(sku_tuples)} item SKU(s) in Zoho Inventory (checking with & without "-")'
-                f'</span>',
-                unsafe_allow_html=True,
-            )
+            bill_file_id = getattr(uploaded_bill_file, "file_id", getattr(uploaded_bill_file, "name", "bill_file"))
+            cache_state_key = f"bill_sku_cache_store_{bill_file_id}"
 
-            with st.spinner(f"Looking up {len(sku_tuples)} item SKU(s) in Zoho Inventory…"):
-                try:
-                    bill_sku_cache = api.get_items_bulk(sku_tuples)
-                except ZohoAuthError as e:
-                    st.error(f"Auth error during item lookup: {e}")
-                    bill_groups    = None
-                    bill_sku_cache = {}
-                except ZohoAPIError as e:
-                    st.error(f"Items API error: {e}")
-                    bill_groups    = None
-                    bill_sku_cache = {}
+            if cache_state_key not in st.session_state:
+                st.markdown(
+                    f'<span class="chip-blue">'
+                    f'Looking up {len(sku_tuples)} item SKU(s) in Zoho Inventory (checking with & without "-")'
+                    f'</span>',
+                    unsafe_allow_html=True,
+                )
+                with st.spinner(f"Looking up {len(sku_tuples)} item SKU(s) in Zoho Inventory…"):
+                    try:
+                        st.session_state[cache_state_key] = api.get_items_bulk(sku_tuples)
+                    except ZohoAuthError as e:
+                        st.error(f"Auth error during item lookup: {e}")
+                        bill_groups = None
+                        st.session_state[cache_state_key] = {}
+                    except ZohoAPIError as e:
+                        st.error(f"Items API error: {e}")
+                        bill_groups = None
+                        st.session_state[cache_state_key] = {}
+
+            bill_sku_cache = st.session_state.get(cache_state_key, {})
 
             if bill_sku_cache:
                 for sku_key, item in bill_sku_cache.items():
@@ -511,6 +516,7 @@ with tab_bill:
                             f'<span class="chip-amber">✗ Not found in Zoho (tested with & without "-"): {sku_key}</span>',
                             unsafe_allow_html=True,
                         )
+
 
     st.markdown("---")
 
@@ -675,8 +681,12 @@ with tab_bill:
                         )
 
                 if created:
+                    api.clear_sku_cache()
+                    st.session_state.pop(cache_state_key, None)
                     st.success("Item creation completed! Refreshing item status…")
                     st.rerun()
+
+
 
     # ── Readiness Summary ───────────────────────────────────────────────────────
     bill_ready = (

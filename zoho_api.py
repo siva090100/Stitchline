@@ -7,11 +7,12 @@ Handles all Zoho API interactions:
   - Sales Order creation (Inventory v1)
 """
 
-import requests
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
+import requests
 
 
 class ZohoAuthError(Exception):
@@ -34,30 +35,41 @@ class ZohoAPI:
         self.refresh_token = refresh_token
         self.org_id        = org_id
         self._access_token: Optional[str] = None
+        self._token_expires_at: float     = 0.0
+        self._auth_lock                   = threading.Lock()
+        self._sku_lookup_cache: dict      = {}
 
     # ── Auth ──────────────────────────────────────────────────────────────────
 
     def _get_access_token(self) -> str:
-        resp = requests.post(self.TOKEN_URL, params={
-            "refresh_token": self.refresh_token,
-            "client_id":     self.client_id,
-            "client_secret": self.client_secret,
-            "grant_type":    "refresh_token",
-        }, timeout=15)
-        if resp.status_code != 200:
-            raise ZohoAuthError(
-                f"Token request failed ({resp.status_code}): {resp.text}"
-            )
-        data = resp.json()
-        if "access_token" not in data:
-            raise ZohoAuthError(f"No access_token in response: {data}")
-        return data["access_token"]
+        with self._auth_lock:
+            # Return cached token if still valid (cached for 50 minutes)
+            if self._access_token and time.time() < self._token_expires_at:
+                return self._access_token
+
+            resp = requests.post(self.TOKEN_URL, params={
+                "refresh_token": self.refresh_token,
+                "client_id":     self.client_id,
+                "client_secret": self.client_secret,
+                "grant_type":    "refresh_token",
+            }, timeout=15)
+            if resp.status_code != 200:
+                raise ZohoAuthError(
+                    f"Token request failed ({resp.status_code}): {resp.text}"
+                )
+            data = resp.json()
+            if "access_token" not in data:
+                raise ZohoAuthError(f"No access_token in response: {data}")
+
+            self._access_token = data["access_token"]
+            expires_in = data.get("expires_in", 3600)
+            self._token_expires_at = time.time() + max(300, expires_in - 300)
+            return self._access_token
 
     def _headers(self) -> dict:
-        if not self._access_token:
-            self._access_token = self._get_access_token()
+        token = self._get_access_token()
         return {
-            "Authorization": f"Zoho-oauthtoken {self._access_token}",
+            "Authorization": f"Zoho-oauthtoken {token}",
             "Content-Type":  "application/json",
         }
 
@@ -69,6 +81,9 @@ class ZohoAPI:
 
     def _raise_for_status(self, resp: requests.Response):
         if resp.status_code == 401:
+            with self._auth_lock:
+                self._access_token = None
+                self._token_expires_at = 0.0
             raise ZohoAuthError("Access denied — check your credentials.")
         if resp.status_code >= 400:
             try:
@@ -108,28 +123,26 @@ class ZohoAPI:
 
     def _sku_candidates(self, sku: str, alt_sku: Optional[str] = None) -> list[str]:
         """
-        Return candidate SKUs (both with and without hyphen).
+        Return clean candidate SKUs (both bare and hyphenated).
         E.g., 'Q8568T86089' -> ['Q8568T86089', 'Q8568-T86089']
               'Q8568-T86089' -> ['Q8568-T86089', 'Q8568T86089']
         """
         candidates = []
-        raw_list = [sku]
-        if alt_sku:
-            raw_list.append(alt_sku)
+        if sku:
+            candidates.append(sku)
+        if alt_sku and alt_sku not in candidates:
+            candidates.append(alt_sku)
 
-        for s in raw_list:
-            if not s:
-                continue
-            candidates.append(s)
-            if "-" in s:
-                candidates.append(s.replace("-", ""))
-            else:
-                if len(s) > 5:
-                    candidates.append(f"{s[:5]}-{s[5:]}")
-                if len(s) > 4:
-                    candidates.append(f"{s[:4]}-{s[4:]}")
+        if sku and "-" not in sku and len(sku) >= 9:
+            hyphenated = f"{sku[:5]}-{sku[5:]}"
+            if hyphenated not in candidates:
+                candidates.append(hyphenated)
+        elif sku and "-" in sku:
+            unhyphenated = sku.replace("-", "")
+            if unhyphenated not in candidates:
+                candidates.append(unhyphenated)
 
-        return list(dict.fromkeys(candidates))
+        return candidates
 
     def _sku_request(self, sku: str) -> Optional[dict]:
         resp = requests.get(
@@ -152,15 +165,26 @@ class ZohoAPI:
 
     def get_item_by_sku(self, sku: str, alt_sku: Optional[str] = None) -> Optional[dict]:
         """
-        SKU lookup. Tries bare SKU and hyphenated variants.
+        SKU lookup with instance caching. Tries bare SKU and hyphenated variants.
         Returns {item_id, rate, unit, matched_sku} or None if not found.
         """
+        cache_key = f"{sku}::{alt_sku or ''}"
+        if cache_key in self._sku_lookup_cache:
+            return self._sku_lookup_cache[cache_key]
+
         for candidate in self._sku_candidates(sku, alt_sku):
             result = self._sku_request(candidate)
             if result:
                 result["matched_sku"] = candidate
+                self._sku_lookup_cache[cache_key] = result
                 return result
+
+        self._sku_lookup_cache[cache_key] = None
         return None
+
+    def clear_sku_cache(self):
+        """Clear local in-memory lookup cache to force fresh API re-evaluations."""
+        self._sku_lookup_cache.clear()
 
     def get_items_bulk(self, sku_list: list) -> dict[str, Optional[dict]]:
         """
@@ -190,6 +214,7 @@ class ZohoAPI:
                 sku, item_res = future.result()
                 result[sku] = item_res
         return result
+
 
 
     # ── Sales Order ───────────────────────────────────────────────────────────
