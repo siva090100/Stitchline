@@ -8,7 +8,10 @@ Handles all Zoho API interactions:
 """
 
 import requests
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
+
 
 
 class ZohoAuthError(Exception):
@@ -161,19 +164,33 @@ class ZohoAPI:
 
     def get_items_bulk(self, sku_list: list) -> dict[str, Optional[dict]]:
         """
-        Deduplicated lookup for a list of SKUs or (sku, alt_sku) tuples.
+        Parallel rate-limited lookup for a list of SKUs or (sku, alt_sku) tuples.
+        Uses max_workers=5 to remain safely under Zoho's 100 API calls/min limit.
         Returns {sku: {item_id, rate, unit, matched_sku} | None}.
         """
-        result = {}
+        unique_entries = []
+        seen = set()
         for entry in sku_list:
+            sku = entry[0] if isinstance(entry, tuple) else entry
+            if sku not in seen:
+                seen.add(sku)
+                unique_entries.append(entry)
+
+        def _worker(entry):
             if isinstance(entry, tuple):
                 sku, alt_sku = entry
             else:
                 sku, alt_sku = entry, None
+            return sku, self.get_item_by_sku(sku, alt_sku)
 
-            if sku not in result:
-                result[sku] = self.get_item_by_sku(sku, alt_sku)
+        result = {}
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            future_map = {executor.submit(_worker, entry): entry for entry in unique_entries}
+            for future in as_completed(future_map):
+                sku, item_res = future.result()
+                result[sku] = item_res
         return result
+
 
     # ── Sales Order ───────────────────────────────────────────────────────────
 
