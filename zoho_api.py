@@ -7,6 +7,7 @@ Handles all Zoho API interactions:
   - Sales Order creation (Inventory v1)
 """
 
+import math
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -413,10 +414,14 @@ class ZohoAPI:
             hsn  = str(item_def.get("hsn_or_sac", "550810")).strip() or "550810"
             try:
                 rate = float(item_def.get("rate", 0.0))
+                if math.isnan(rate) or math.isinf(rate):
+                    rate = 0.0
             except (ValueError, TypeError):
                 rate = 0.0
             try:
                 p_rate = float(item_def.get("purchase_rate", 0.0))
+                if math.isnan(p_rate) or math.isinf(p_rate):
+                    p_rate = 0.0
             except (ValueError, TypeError):
                 p_rate = 0.0
 
