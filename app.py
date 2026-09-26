@@ -5,6 +5,7 @@ and creating Sales Orders and Bills in Zoho Books / Inventory.
 """
 
 import io
+import math
 import os
 from datetime import date
 
@@ -599,8 +600,13 @@ with tab_bill:
             "then click **Master Missing SKU(s) in Zoho Inventory** to process all rows in batch."
         )
 
-        # Fetch configured units from Zoho Inventory (with fallback)
-        zoho_units = api.get_units()
+        # Fetch configured units from Zoho Inventory (cached in session_state to prevent network calls on cell edits)
+        if "zoho_units_cache" not in st.session_state:
+            fetched_units = api.get_units()
+            default_units = ["Pcs", "Mtrs", "Kgs", "Box", "Nos"]
+            st.session_state.zoho_units_cache = list(dict.fromkeys(fetched_units + default_units))
+
+        zoho_units = st.session_state.zoho_units_cache
 
         # Build initial auto-populated data for distinct missing SKUs using hyphenated format
         missing_sku_rows = []
@@ -620,9 +626,11 @@ with tab_bill:
                     "Purchase Rate": 0.0,
                 })
 
-        # Keep initial table in session state so user additions/deletions persist smoothly
+        # Keep initial table in session state so user additions/deletions/edits persist smoothly
         file_id = getattr(uploaded_bill_file, "file_id", getattr(uploaded_bill_file, "name", "bill_file"))
         session_key = f"master_df_{file_id}"
+        editor_key = f"bill_master_skus_editor_{file_id}"
+
         if session_key not in st.session_state:
             st.session_state[session_key] = pd.DataFrame(missing_sku_rows)
 
@@ -631,7 +639,7 @@ with tab_bill:
             use_container_width=True,
             hide_index=True,
             num_rows="dynamic",
-            key="bill_master_skus_editor",
+            key=editor_key,
             column_config={
                 "SKU": st.column_config.TextColumn("SKU (K1-K3)", required=True),
                 "Item Name": st.column_config.TextColumn("Item Name", required=True),
@@ -642,32 +650,45 @@ with tab_bill:
             }
         )
 
+        # Crucial: Save edited DataFrame back to session state so edits persist across cell reruns
+        st.session_state[session_key] = edited_skus_df
+
         if st.button("Master Missing SKU(s) in Zoho Inventory", type="primary", use_container_width=True, key="bill_master_skus_btn"):
+            def _clean_float(val, default=0.0) -> float:
+                if val is None or pd.isna(val):
+                    return default
+                try:
+                    f = float(val)
+                    return default if math.isnan(f) or math.isinf(f) else f
+                except (ValueError, TypeError):
+                    return default
+
             items_to_create = []
             for _, row in edited_skus_df.iterrows():
                 sku_val  = str(row.get("SKU", "")).strip()
-                name_val = str(row.get("Item Name", "")).strip() or sku_val
-                unit_val = str(row.get("Unit", "Pcs")).strip() or "Pcs"
-                hsn_val  = str(row.get("HSN Code", "550810")).strip() or "550810"
-                try:
-                    rate_val = float(row.get("Sales Rate", 0.0))
-                except (ValueError, TypeError):
-                    rate_val = 0.0
-                try:
-                    p_rate_val = float(row.get("Purchase Rate", 0.0))
-                except (ValueError, TypeError):
-                    p_rate_val = 0.0
+                if not sku_val or sku_val.lower() == "nan":
+                    continue
+                name_val = str(row.get("Item Name", "")).strip()
+                if not name_val or name_val.lower() == "nan":
+                    name_val = sku_val
+                unit_val = str(row.get("Unit", "Pcs")).strip()
+                if not unit_val or unit_val.lower() == "nan":
+                    unit_val = "Pcs"
+                hsn_val  = str(row.get("HSN Code", "550810")).strip()
+                if not hsn_val or hsn_val.lower() == "nan":
+                    hsn_val = "550810"
 
-                if sku_val:
-                    items_to_create.append({
-                        "sku": sku_val,
-                        "name": name_val,
-                        "unit": unit_val,
-                        "hsn_or_sac": hsn_val,
-                        "rate": rate_val,
-                        "purchase_rate": p_rate_val,
-                    })
+                rate_val   = _clean_float(row.get("Sales Rate"), 0.0)
+                p_rate_val = _clean_float(row.get("Purchase Rate"), 0.0)
 
+                items_to_create.append({
+                    "sku": sku_val,
+                    "name": name_val,
+                    "unit": unit_val,
+                    "hsn_or_sac": hsn_val,
+                    "rate": rate_val,
+                    "purchase_rate": p_rate_val,
+                })
 
             if not items_to_create:
                 st.warning("No valid SKUs to create.")
@@ -691,6 +712,8 @@ with tab_bill:
                 if created:
                     api.clear_sku_cache()
                     st.session_state.pop(cache_state_key, None)
+                    st.session_state.pop(session_key, None)
+                    st.session_state.pop(editor_key, None)
                     st.success("Item creation completed! Refreshing item status…")
                     st.rerun()
 
