@@ -367,7 +367,7 @@ class ZohoAPI:
         unit: str = "Pcs",
         rate: float = 0.0,
         purchase_rate: float = 0.0,
-        item_type: str = "sales_and_purchases",
+        item_type: str = "inventory",
         description: Optional[str] = None,
         hsn_or_sac: Optional[str] = "550810",
     ) -> dict:
@@ -381,6 +381,7 @@ class ZohoAPI:
             "rate":          rate,
             "purchase_rate": purchase_rate,
             "item_type":     item_type,
+            "product_type":  "goods",
         }
         if hsn_or_sac and str(hsn_or_sac).strip():
             payload["hsn_or_sac"] = str(hsn_or_sac).strip()
