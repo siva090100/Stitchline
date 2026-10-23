@@ -650,9 +650,6 @@ with tab_bill:
             }
         )
 
-        # Crucial: Save edited DataFrame back to session state so edits persist across cell reruns
-        st.session_state[session_key] = edited_skus_df
-
         if st.button("Master Missing SKU(s) in Zoho Inventory", type="primary", use_container_width=True, key="bill_master_skus_btn"):
             def _clean_float(val, default=0.0) -> float:
                 if val is None or pd.isna(val):
