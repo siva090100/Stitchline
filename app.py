@@ -177,7 +177,7 @@ with tab_so:
     with col1:
         order_ref  = st.text_input("Reference number (optional)", placeholder="e.g. PO-2026-0043", key="so_ref")
     with col2:
-        order_date = st.date_input("Order date", value=date.today(), key="so_date")
+        order_date = st.date_input("Order date", value=date.today(), format="DD/MM/YYYY", key="so_date")
 
     st.markdown("---")
 
