@@ -1,6 +1,6 @@
 """
 app.py — Order & Bill Upload Portal
-Streamlit frontend for uploading Excel order and bill sheets
+Streamlit frontend for uploading Excel order sheets and invoice PDFs
 and creating Sales Orders and Bills in Zoho Books / Inventory.
 """
 
@@ -12,7 +12,8 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from excel_parser import ExcelParseError, parse_bill_excel, parse_order_excel
+from excel_parser import ExcelParseError, parse_order_excel
+from pdf_parser import PDFParseError, parse_bill_pdfs
 from zoho_api import ZohoAPI, ZohoAPIError, ZohoAuthError
 
 # ── Page config ───────────────────────────────────────────────────────────────
@@ -431,12 +432,13 @@ with tab_bill:
 
     st.markdown("---")
 
-    st.markdown('<p class="step-label">Step 2 — Upload bill sheet</p>', unsafe_allow_html=True)
+    st.markdown('<p class="step-label">Step 2 — Upload invoice PDF(s)</p>', unsafe_allow_html=True)
 
-    uploaded_bill_file = st.file_uploader(
-        "Upload Bill Excel file (.xlsx or .xls)",
-        type=["xlsx", "xls"],
-        help="Required columns: INVOICE NUMBER, INVOICE TYPE, INVOICE DATE, K1 CODE, K2 CODE, K3 CODE, CUSTOMER NAME, QTY",
+    uploaded_bill_files = st.file_uploader(
+        "Upload invoice PDF(s) — one or more",
+        type=["pdf"],
+        accept_multiple_files=True,
+        help="Each PDF is one supplier tax invoice. Invoice No, Date, Item Code (K1), Ticket (K2), Shade (K3) and Qty are read from it.",
         key="bill_file_uploader",
     )
 
@@ -444,10 +446,15 @@ with tab_bill:
     bill_warnings: list[str]                  = []
     bill_sku_cache: dict                      = {}
 
-    if uploaded_bill_file:
+    # Stable id for the current set of uploaded files (used for session_state cache keys)
+    bill_file_id = "_".join(
+        sorted(str(getattr(f, "file_id", getattr(f, "name", "bill_file"))) for f in uploaded_bill_files)
+    ) if uploaded_bill_files else "bill_file"
+
+    if uploaded_bill_files:
         try:
-            bill_groups, bill_warnings = parse_bill_excel(uploaded_bill_file)
-        except ExcelParseError as e:
+            bill_groups, bill_warnings = parse_bill_pdfs(uploaded_bill_files)
+        except PDFParseError as e:
             st.error(f"Could not parse file: {e}")
             bill_groups = None
 
@@ -478,7 +485,6 @@ with tab_bill:
 
             # Bulk SKU lookup testing candidates (with and without hyphen)
             sku_tuples = list(dict.fromkeys((r["sku"], r["sku_alt"]) for r in all_bill_rows))
-            bill_file_id = getattr(uploaded_bill_file, "file_id", getattr(uploaded_bill_file, "name", "bill_file"))
             cache_state_key = f"bill_sku_cache_store_{bill_file_id}"
 
             if cache_state_key not in st.session_state:
@@ -621,13 +627,13 @@ with tab_bill:
                     "SKU": hyphenated_sku,
                     "Item Name": hyphenated_sku,
                     "Unit": zoho_units[0] if zoho_units else "Pcs",
-                    "HSN Code": "550810",
+                    "HSN Code": (rec.get("hsn") or "550810")[:6],
                     "Sales Rate": 0.0,
-                    "Purchase Rate": 0.0,
+                    "Purchase Rate": float(rec.get("pdf_rate") or 0.0),
                 })
 
         # Keep initial table in session state so user additions/deletions/edits persist smoothly
-        file_id = getattr(uploaded_bill_file, "file_id", getattr(uploaded_bill_file, "name", "bill_file"))
+        file_id = bill_file_id
         session_key = f"master_df_{file_id}"
         editor_key = f"bill_master_skus_editor_{file_id}"
 
