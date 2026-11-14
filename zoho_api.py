@@ -369,7 +369,7 @@ class ZohoAPI:
         purchase_rate: float = 0.0,
         item_type: str = "inventory",
         description: Optional[str] = None,
-        hsn_or_sac: Optional[str] = "550810",
+        hsn_or_sac: Optional[str] = "55081000",
     ) -> dict:
         """
         Create a new Item master in Zoho Inventory via POST /inventory/v1/items
@@ -412,7 +412,7 @@ class ZohoAPI:
                 continue
             name = str(item_def.get("name", "")).strip() or sku
             unit = str(item_def.get("unit", "Pcs")).strip() or "Pcs"
-            hsn  = str(item_def.get("hsn_or_sac", "550810")).strip() or "550810"
+            hsn  = str(item_def.get("hsn_or_sac", "55081000")).strip() or "55081000"
             try:
                 rate = float(item_def.get("rate", 0.0))
                 if math.isnan(rate) or math.isinf(rate):

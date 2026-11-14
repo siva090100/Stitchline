@@ -627,7 +627,7 @@ with tab_bill:
                     "SKU": hyphenated_sku,
                     "Item Name": hyphenated_sku,
                     "Unit": zoho_units[0] if zoho_units else "Pcs",
-                    "HSN Code": (rec.get("hsn") or "550810")[:6],
+                    "HSN Code": rec.get("hsn") or "55081000",
                     "Sales Rate": 0.0,
                     "Purchase Rate": float(rec.get("pdf_rate") or 0.0),
                 })
@@ -650,7 +650,7 @@ with tab_bill:
                 "SKU": st.column_config.TextColumn("SKU (K1-K3)", required=True),
                 "Item Name": st.column_config.TextColumn("Item Name", required=True),
                 "Unit": st.column_config.SelectboxColumn("Unit", options=zoho_units, required=True),
-                "HSN Code": st.column_config.TextColumn("HSN/SAC Code (6 digits)", default="550810", required=True),
+                "HSN Code": st.column_config.TextColumn("HSN/SAC Code (8 digits)", default="55081000", required=True),
                 "Sales Rate": st.column_config.NumberColumn("Sales Rate", min_value=0.0, step=0.01, format="%.2f"),
                 "Purchase Rate": st.column_config.NumberColumn("Purchase Rate", min_value=0.0, step=0.01, format="%.2f"),
             }
@@ -677,9 +677,9 @@ with tab_bill:
                 unit_val = str(row.get("Unit", "Pcs")).strip()
                 if not unit_val or unit_val.lower() == "nan":
                     unit_val = "Pcs"
-                hsn_val  = str(row.get("HSN Code", "550810")).strip()
+                hsn_val  = str(row.get("HSN Code", "55081000")).strip()
                 if not hsn_val or hsn_val.lower() == "nan":
-                    hsn_val = "550810"
+                    hsn_val = "55081000"
 
                 rate_val   = _clean_float(row.get("Sales Rate"), 0.0)
                 p_rate_val = _clean_float(row.get("Purchase Rate"), 0.0)

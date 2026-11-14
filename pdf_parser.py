@@ -39,7 +39,7 @@ _ITEM_RE = re.compile(
     r"(?P<tex>[^/]*?)\s*/\s*"
     r"(?P<brand>[^/]*?)\s*/\s*"
     r"(?P<uom_desc>.+?)\s+"
-    r"(?P<hsn>\d{6,8})\s+"
+    r"(?P<hsn>\d{8})\s+"
     r"(?P<qty>" + _NUM + r")\s+"
     r"(?P<per_uom>" + _NUM + r")\s+"
     r"(?P<cases>\d+)\s+"
