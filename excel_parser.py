@@ -21,6 +21,10 @@ class ExcelParseError(Exception):
 
 
 REQUIRED_ORDER_COLUMNS = {"IONO", "Acc Name", "Shadeno*", "Color", "PO Qty*"}
+REQUIRED_BILL_COLUMNS = {
+    "INVOICE NUMBER", "INVOICE TYPE", "INVOICE DATE",
+    "K1 CODE", "K2 CODE", "K3 CODE", "CUSTOMER NAME", "QTY"
+}
 
 
 def _detect_header_row(file, required_columns: set) -> int:
@@ -156,3 +160,125 @@ def parse_order_excel(file) -> tuple[list[dict], list[str]]:
         warnings.append(f"{skipped} row(s) skipped in total — see details above.")
 
     return rows, warnings
+
+
+def parse_bill_excel(file) -> tuple[dict[str, list[dict]], list[str]]:
+    """
+    Parse an uploaded Bill Excel file into structured line items grouped by invoice number.
+
+    Returns:
+        (invoice_groups, warnings)
+        invoice_groups: dict mapping invoice_number (str) -> list of row dicts:
+            {
+                "invoice_number": str,
+                "invoice_type":   str,
+                "invoice_date":   str,
+                "k1_code":        str,
+                "k2_code":        str,
+                "k3_code":        str,
+                "customer_name":  str,
+                "quantity":       float,
+                "sku":            str,
+            }
+        warnings: user-facing warning strings
+    """
+    warnings: list[str] = []
+
+    try:
+        header_row = _detect_header_row(file, REQUIRED_BILL_COLUMNS)
+    except ExcelParseError:
+        raise
+    except Exception:
+        raise ExcelParseError("File format doesn't match")
+
+    try:
+        if hasattr(file, "seek"):
+            file.seek(0)
+        df = pd.read_excel(file, header=header_row, dtype=str)
+    except Exception:
+        raise ExcelParseError("File format doesn't match")
+
+    df.columns = [str(c).strip() for c in df.columns]
+    if not REQUIRED_BILL_COLUMNS.issubset(set(df.columns)):
+        raise ExcelParseError("File format doesn't match")
+
+    df.dropna(how="all", inplace=True)
+
+    invoice_groups: dict[str, list[dict]] = {}
+    skipped: int = 0
+
+    for idx, row in df.iterrows():
+
+        def cell(col: str) -> str:
+            v = row.get(col, "")
+            s = str(v).strip()
+            return "" if s in ("", "nan", "None") else s
+
+        inv_num   = cell("INVOICE NUMBER")
+        inv_type  = cell("INVOICE TYPE")
+        inv_date  = cell("INVOICE DATE")
+        k1_code   = cell("K1 CODE")
+        k2_code   = cell("K2 CODE")
+        k3_code   = cell("K3 CODE")
+        cust_name = cell("CUSTOMER NAME")
+        qty_raw   = cell("QTY")
+
+        if not any([inv_num, inv_type, inv_date, k1_code, k2_code, k3_code, cust_name, qty_raw]):
+            continue
+
+        missing = [
+            f for f, v in [
+                ("INVOICE NUMBER", inv_num), ("K1 CODE", k1_code), ("QTY", qty_raw)
+            ] if not v
+        ]
+        if missing:
+            warnings.append(f"Row {idx + 1}: skipped — missing: {', '.join(missing)}")
+            skipped += 1
+            continue
+
+        try:
+            quantity = float(qty_raw.replace(",", ""))
+            if quantity <= 0:
+                raise ValueError("zero or negative")
+        except ValueError:
+            warnings.append(
+                f"Row {idx + 1} (Invoice {inv_num}): invalid quantity '{qty_raw}', skipped."
+            )
+            skipped += 1
+            continue
+
+        sku     = f"{k1_code}{k3_code}" if k3_code else k1_code
+        sku_alt = f"{k1_code}-{k3_code}" if k3_code else k1_code
+
+        formatted_date = inv_date
+        if inv_date:
+            try:
+                formatted_date = str(pd.to_datetime(inv_date).date())
+            except Exception:
+                formatted_date = inv_date
+
+        item = {
+            "invoice_number": inv_num,
+            "invoice_type":   inv_type,
+            "invoice_date":   formatted_date,
+            "k1_code":        k1_code,
+            "k2_code":        k2_code,
+            "k3_code":        k3_code,
+            "customer_name":  cust_name,
+            "quantity":       quantity,
+            "sku":            sku,
+            "sku_alt":        sku_alt,
+        }
+
+        if inv_num not in invoice_groups:
+            invoice_groups[inv_num] = []
+        invoice_groups[inv_num].append(item)
+
+    if not invoice_groups:
+        raise ExcelParseError("File format doesn't match")
+
+    if skipped:
+        warnings.append(f"{skipped} row(s) skipped in total — see details above.")
+
+    return invoice_groups, warnings
+
